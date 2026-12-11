@@ -21,6 +21,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   These were already readable through the index signature as `unknown`. They
   are now typed and documented.
 
+## [1.10.4] - 2026-12-11
+
+### Changed
+- Reworded the doc comments and README lines that describe the charting methods. No code changes.
+
 ## [1.10.3] - 2026-11-19
 
 ### Fixed
