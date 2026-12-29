@@ -329,10 +329,10 @@ the feed's floor where per-point data never existed upstream — and an absent
 | `listTournaments` `getTournament` | ✅ | ✅ | ✅ | ✅ |
 | `listCompletedMatches` `getMatchTape` (history) `getHistoryCoverage` | — | ✅¹ | ✅ | ✅ |
 | `listArchiveMatches` `getArchiveMatch` `listArchivePlayers` `getArchiveCareer` `getH2H` (results archive · head-to-head) | — | ✅¹ | ✅ | ✅ |
-| `listMatchEvents` `listMarkets` `getMarketPrices` | — | — | ✅ | ✅ |
-| `listRankings` (rank-ordered listing) | — | — | ✅ | ✅ |
-| `getPlayerStats` (W/L and set-based record; `serve_return` needs ULTRA) | — | — | ✅ | ✅ |
-| `listHistoryPackages` `getHistoryPackage` (bulk downloads)² | — | — | ✅ | ✅ |
+| `listMatchEvents` `listMarkets` `getMarketPrices` | — | — | —⁴ | ✅ |
+| `listRankings` (rank-ordered listing) | — | — | —⁴ | ✅ |
+| `getPlayerStats` (W/L and set-based record; `serve_return` needs ULTRA) | — | — | —⁴ | ✅ |
+| `listHistoryPackages` `getHistoryPackage` (bulk downloads)² | — | — | —⁴ | ✅ |
 | `listRankings` (per-player as-of records) | — | — | — | ✅ |
 | `getMatchStatistics` (in-play statistics) | — | — | — | ✅ |
 | `listRallyMatches` `getRallyMatch` `getMatchRally` `getChartingPlayer` `getChartingMatch` (shot-by-shot) | — | — | — | ✅ |
@@ -340,10 +340,14 @@ the feed's floor where per-point data never existed upstream — and an absent
 | `getMatchPoints` `iterateMatchPoints`, the `points` signal / option (live point feed) | — | — | — | ✅³ |
 
 ¹ Also unlocked by any History plan, which works on top of a FREE key.
-² `kind: 'rally' | 'rankings'` packages and the `year` archive listing need ULTRA.
+² A package subscription also includes these. Even then, `kind: 'rally' | 'rankings'`
+packages and the `year` archive listing need ULTRA.
 ³ Server-gated on top of ULTRA: served only where the point gate is on and the
 plan includes points — the refusal is `points_disabled` / an unadvertised
 point-channel vocabulary, and this SDK never retries it.
+⁴ ULTRA since 30 December 2026. A Pro subscription that was active when the change took effect keeps these while it runs.
+
+PRO is the BASIC data with 10,000 calls a day and 300 a minute.
 
 ## Quotas
 
@@ -355,12 +359,16 @@ point-channel vocabulary, and this SDK never retries it.
 | ULTRA | 600 | 500,000 | $99.99/mo |
 
 At 100/day, a free key polling faster than every ~15 minutes will spend its
-allowance before the day ends — an always-on dashboard belongs on BASIC. Every
-response carries `X-RateLimit-Limit` / `-Remaining` / `-Reset` headers; a 429
+allowance before the day ends. Live scores pushed to a site or app belong on
+ULTRA, which carries the streaming feeds. Every response carries
+`X-RateLimit-Limit` / `-Remaining` / `-Reset` headers; a 429
 carries `Retry-After`, and the client retries those for you (per-minute 429s
 only — see below).
 
-Calling above your tier throws `UpgradeRequired`, which tells you which tier you need:
+Calling above your tier throws `UpgradeRequired`. Its `requiredTier` is the plan
+the API's answer names in `upgrade_tier`. When the answer names none, the message
+says "a higher plan". `requiredTier` is then this client's guess from the path,
+and `requiredTierGuessed` is true:
 
 ```ts
 import { UpgradeRequired } from 'livetennisapi';
@@ -442,8 +450,8 @@ const tape = await client.getMatchTape(18953, { sequence: 'clean' });
 // Absent measured fields are omitted, never zero-filled.
 const stats = await client.getMatchStatistics(18953);
 
-// Point-in-time rankings. Listing mode (PRO): the full published table for
-// one system. Per-player mode (ULTRA): the record in force at as_of.
+// Point-in-time rankings. ULTRA. Listing mode: the full published table for
+// one system. Per-player mode: the record in force at as_of.
 // Rows carry previous_rank (ATP/WTA) for week-on-week movement.
 const table = await client.listRankings({ system: 'atp', limit: 100 });
 const asOf = await client.listRankings({ player: 925, as_of: '2026-07-01' });
@@ -463,8 +471,9 @@ const rally = await client.getRallyMatch(charted.data[0]!.rally_match_id!);
 // Career serve/return/clutch aggregate for one charted player. ULTRA.
 const profile = await client.getChartingPlayer('graf', { gender: 'women' });
 
-// Bulk packages — whole months of tape as JSONL/CSV. PRO+.
-// kind: 'rally' | 'rankings' and the ?year= listing need ULTRA.
+// Bulk packages, whole months of tape as JSONL/CSV. ULTRA, or a package
+// subscription. With a package subscription, kind: 'rally' | 'rankings' and
+// the ?year= listing still need ULTRA.
 const packages = await client.listHistoryPackages();
 const manifest = await client.getHistoryPackage('2026-07');
 ```

@@ -98,14 +98,15 @@ describe('error mapping', () => {
     await expect(client.getMatchAnalysis(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
-  it('names PRO on an events 403', async () => {
+  it('guesses ULTRA on an events 403', async () => {
     const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
-    await expect(client.listMatchEvents(1)).rejects.toMatchObject({ requiredTier: 'PRO' });
+    await expect(client.listMatchEvents(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
-  it('names PRO on a markets 403', async () => {
+  it('guesses ULTRA on a markets 403', async () => {
     const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
-    await expect(client.listMarkets(1)).rejects.toMatchObject({ requiredTier: 'PRO' });
+    await expect(client.listMarkets(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
+    await expect(client.getMarketPrices(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
   it('names BASIC on a history 403 (the FREE-tier wall)', async () => {
@@ -130,9 +131,9 @@ describe('error mapping', () => {
     await expect(client.getMatchStatistics(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
-  it('names PRO on a player stats 403', async () => {
+  it('guesses ULTRA on a player stats 403', async () => {
     const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
-    await expect(client.getPlayerStats(1)).rejects.toMatchObject({ requiredTier: 'PRO' });
+    await expect(client.getPlayerStats(1)).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
   it('names ULTRA on a points 403', async () => {
@@ -169,18 +170,83 @@ describe('error mapping', () => {
     await expect(client.getWsToken()).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
-  it('names PRO on a packages 403 (not BASIC via the /history prefix)', async () => {
+  it('guesses ULTRA on a packages 403 (not BASIC via the /history prefix)', async () => {
     const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
-    await expect(client.listHistoryPackages()).rejects.toMatchObject({ requiredTier: 'PRO' });
-    await expect(client.getHistoryPackage('2026-07')).rejects.toMatchObject({ requiredTier: 'PRO' });
+    await expect(client.listHistoryPackages()).rejects.toMatchObject({ requiredTier: 'ULTRA' });
+    await expect(client.getHistoryPackage('2026-07')).rejects.toMatchObject({ requiredTier: 'ULTRA' });
   });
 
-  it('names the tier by MODE on a rankings 403', async () => {
-    // The path alone cannot say which mode was refused: the listing is PRO,
-    // per-player as-of records are ULTRA.
+  it('guesses ULTRA on a rankings 403 in both modes', async () => {
+    // Since 30 December 2026 the listing needs ULTRA too, like the
+    // per-player as-of records.
     const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
-    await expect(client.listRankings({ system: 'atp' })).rejects.toMatchObject({ requiredTier: 'PRO' });
+    await expect(client.listRankings({ system: 'atp' })).rejects.toMatchObject({ requiredTier: 'ULTRA' });
     await expect(client.listRankings({ player: 925 })).rejects.toMatchObject({ requiredTier: 'ULTRA' });
+  });
+
+  it('names the plan the 403 body names, and says so in the message', async () => {
+    const { client } = clientReturning(
+      json(403, { error: 'upgrade_required', upgrade_tier: 'ultra' }),
+      { maxRetries: 0 },
+    );
+    const err = await client.listMatchEvents(1).catch((e) => e);
+    expect(err).toBeInstanceOf(UpgradeRequired);
+    expect(err.requiredTier).toBe('ULTRA');
+    expect(err.requiredTierGuessed).toBe(false);
+    expect(err.message).toBe(
+      'upgrade_required: this endpoint needs the ULTRA plan. See https://livetennisapi.com/#pricing',
+    );
+  });
+
+  it('trusts the body over the path table', async () => {
+    // /history/* guesses BASIC. The API's answer wins wherever it names a plan.
+    const { client } = clientReturning(
+      json(403, { error: 'upgrade_required', upgrade_tier: ' Ultra ' }),
+      { maxRetries: 0 },
+    );
+    const err = await client.listCompletedMatches().catch((e) => e);
+    expect(err.requiredTier).toBe('ULTRA');
+    expect(err.requiredTierGuessed).toBe(false);
+    expect(err.message).toContain('needs the ULTRA plan');
+  });
+
+  it('says "a higher plan" when the 403 body names none', async () => {
+    const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
+    const err = await client.listRankings({ system: 'atp' }).catch((e) => e);
+    expect(err).toBeInstanceOf(UpgradeRequired);
+    expect(err.message).toBe(
+      'upgrade_required: this endpoint needs a higher plan. See https://livetennisapi.com/#pricing',
+    );
+    expect(err.message).not.toMatch(/\b(FREE|BASIC|PRO|ULTRA)\b/);
+    // The path table still fills requiredTier, flagged as a guess.
+    expect(err.requiredTier).toBe('ULTRA');
+    expect(err.requiredTierGuessed).toBe(true);
+  });
+
+  it('treats an unknown upgrade_tier as no plan named', async () => {
+    const { client } = clientReturning(
+      json(403, { error: 'upgrade_required', upgrade_tier: 'platinum' }),
+      { maxRetries: 0 },
+    );
+    const err = await client.getMatchAnalysis(1).catch((e) => e);
+    expect(err.message).toContain('needs a higher plan');
+    expect(err.requiredTier).toBe('ULTRA');
+    expect(err.requiredTierGuessed).toBe(true);
+  });
+
+  it('says "a higher plan" on a 403 the path table cannot place', async () => {
+    const { client } = clientReturning(json(403, { error: 'upgrade_required' }), { maxRetries: 0 });
+    const err = await client.getMatch(1).catch((e) => e);
+    expect(err.message).toContain('needs a higher plan');
+    expect(err.requiredTier).toBeUndefined();
+    expect(err.requiredTierGuessed).toBe(false);
+  });
+
+  it('names a plan a stream passes in when there is no body', () => {
+    const err = new UpgradeRequired('upgrade_required', { status: 0, requiredTier: 'ULTRA' });
+    expect(err.requiredTier).toBe('ULTRA');
+    expect(err.requiredTierGuessed).toBe(false);
+    expect(err.message).toContain('needs the ULTRA plan');
   });
 
   it('surfaces resetsAt on a daily 429', async () => {

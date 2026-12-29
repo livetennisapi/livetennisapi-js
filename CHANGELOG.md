@@ -5,6 +5,26 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-30
+
+### Changed
+- **Match events, market prices, the rankings listing, player stats and bulk
+  packages need ULTRA.** The Live Tennis API moved them from PRO to ULTRA on
+  30 December 2026. A Pro subscription that was active when the change took
+  effect keeps these while it runs. PRO is now the BASIC data with 10,000 calls a
+  day and 300 a minute. The doc comments, the README tables and the package
+  description say so.
+- The README no longer names BASIC for an always-on dashboard. Live scores
+  pushed to a site or app belong on ULTRA.
+
+### Fixed
+- **A refused call names the plan the API names.** `UpgradeRequired` read its
+  plan from a table of paths built into this client, and that table still put
+  the five on PRO. It now reads `upgrade_tier` from the 403 body. When the
+  body names no plan, the message says "a higher plan". `requiredTier` then
+  falls back to the corrected table, and the new `requiredTierGuessed` is
+  true. The `livetennis` CLI names a plan only when the API named it.
+
 ### Added
 - **Seven `Fixture` fields from spec 1.13.82**: `reason` (`walkover`,
   `retired`, `cancelled`, `default` or `postponed`), `match_id` (the id of the

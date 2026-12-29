@@ -64,30 +64,34 @@ export const DEFAULT_BASE_URL = 'https://api.livetennisapi.com/api/public/v1';
 const MAX_LIMIT = 200;
 
 /**
- * Endpoints needing more than the FREE floor, so a 403 can name the tier.
+ * Endpoints needing more than the FREE floor. This is only the fallback for a
+ * 403 whose body names no plan: the API's own `upgrade_tier` always wins.
  * Order matters: the first marker that matches the path wins, so every marker
  * that can appear inside a `/history/…` path sits above the BASIC `/history`
  * catch-all.
+ *
+ * Since 30 December 2026 match events, market prices, the rankings listing,
+ * player stats and bulk packages need ULTRA. A Pro subscription that was
+ * active when the change took effect keeps these while it runs.
  */
 const TIER_REQUIREMENTS: ReadonlyArray<readonly [string, Tier]> = [
   ['/analysis', 'ULTRA'],
   ['/statistics', 'ULTRA'],
-  // `/players/{id}/stats` (PRO); `/stats` is not a substring of `/statistics`.
-  ['/stats', 'PRO'],
+  // `/players/{id}/stats`. `/stats` is not a substring of `/statistics`.
+  ['/stats', 'ULTRA'],
   ['/points', 'ULTRA'],
   // `/rally` also matches `/history/matches/{id}/rally`, so it must sit above
   // the BASIC `/history` marker.
   ['/rally', 'ULTRA'],
   ['/charting', 'ULTRA'],
   ['/ws-token', 'ULTRA'],
-  ['/events', 'PRO'],
-  ['/markets', 'PRO'],
+  ['/events', 'ULTRA'],
+  ['/markets', 'ULTRA'],
   // `/packages` matches `/history/packages` — above `/history` for the same
   // reason as `/rally`.
-  ['/packages', 'PRO'],
-  // The PRO listing mode; the ULTRA per-player mode overrides this with an
-  // explicit hint from `listRankings()`.
-  ['/rankings', 'PRO'],
+  ['/packages', 'ULTRA'],
+  // Both modes, the listing and the per-player records.
+  ['/rankings', 'ULTRA'],
   ['/history', 'BASIC'],
   ['/h2h', 'BASIC'],
 ];
@@ -256,11 +260,7 @@ export class LiveTennisAPI {
     return Math.min(500 * 2 ** attempt + Math.random() * 250, 10_000);
   }
 
-  private async request<T>(
-    path: string,
-    params?: Record<string, unknown>,
-    requiredTier?: Tier,
-  ): Promise<T> {
+  private async request<T>(path: string, params?: Record<string, unknown>): Promise<T> {
     const url = this.url(path, params);
     // Called as a plain function, never as a method of this client: a
     // browser's fetch passed in as `{ fetch: window.fetch }` refuses any
@@ -321,14 +321,14 @@ export class LiveTennisAPI {
           // request is exactly the loop the API is telling you to fix.
           const shape = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
           if (shape.error === 'abuse_throttled' || shape.scope === 'day') {
-            this.throwFor(response, path, url, body, requiredTier);
+            this.throwFor(response, path, url, body);
           }
         }
         await sleep(this.backoff(attempt, retryAfterSeconds(response.headers)));
         continue;
       }
 
-      if (!response.ok) this.throwFor(response, path, url, body, requiredTier);
+      if (!response.ok) this.throwFor(response, path, url, body);
       return body as T;
     }
   }
@@ -354,13 +354,7 @@ export class LiveTennisAPI {
     }
   }
 
-  private throwFor(
-    response: Response,
-    path: string,
-    url: string,
-    body: unknown,
-    requiredTier?: Tier,
-  ): never {
+  private throwFor(response: Response, path: string, url: string, body: unknown): never {
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => {
       headers[key] = value;
@@ -376,10 +370,9 @@ export class LiveTennisAPI {
     const options = { status: response.status, body, headers, url };
 
     if (response.status === 403) {
-      throw new UpgradeRequired(message, {
-        ...options,
-        requiredTier: requiredTier ?? requiredTierFor(path),
-      });
+      // The body's `upgrade_tier` names the plan. The path table is only the
+      // fallback for an answer that names none.
+      throw new UpgradeRequired(message, { ...options, fallbackTier: requiredTierFor(path) });
     }
     if (response.status === 429) {
       const retryAfter = retryAfterSeconds(response.headers);
@@ -445,7 +438,7 @@ export class LiveTennisAPI {
     return this.request('/matches', { ...params, status: params.status ?? 'live' });
   }
 
-  /** Full match detail. Embeds `market` at PRO and `analysis` at ULTRA. */
+  /** Full match detail. Embeds `market` and `analysis` at ULTRA. */
   getMatch(matchId: number): Promise<Match> {
     return this.request(`/matches/${matchId}`);
   }
@@ -455,7 +448,7 @@ export class LiveTennisAPI {
     return this.request(`/matches/${matchId}/score`);
   }
 
-  /** Match events, newest first. **PRO.** */
+  /** Match events, newest first. **ULTRA.** */
   listMatchEvents(matchId: number, params: ListParams = {}): Promise<Page<MatchEvent>> {
     return this.request(`/matches/${matchId}/events`, params);
   }
@@ -477,7 +470,7 @@ export class LiveTennisAPI {
 
   /**
    * One player's record over our own completed singles matches (2023 onward).
-   * **PRO**; `serve_return` needs **ULTRA** and is absent below it.
+   * **ULTRA**. `serve_return` is absent on any lower plan.
    *
    * The default window is the 365 days ending now. `from` / `to` take an ISO
    * date or a UTC instant; `surface` is hard, clay, grass or indoor (indoor =
@@ -499,12 +492,12 @@ export class LiveTennisAPI {
     return this.request(`/players/${playerId}/stats`, params);
   }
 
-  /** Match-winner market(s) for a match. **PRO.** */
+  /** Match-winner market(s) for a match. **ULTRA.** */
   listMarkets(matchId: number): Promise<Page<Market>> {
     return this.request('/markets', { match_id: matchId });
   }
 
-  /** Market with recent price ticks per side, newest first. **PRO.** */
+  /** Market with recent price ticks per side, newest first. **ULTRA.** */
   getMarketPrices(matchId: number, params: { limit?: number } = {}): Promise<Market> {
     return this.request(`/markets/${matchId}/prices`, params);
   }
@@ -806,14 +799,14 @@ export class LiveTennisAPI {
   }
 
   /**
-   * Point-in-time rankings, per system. TWO modes:
+   * Point-in-time rankings, per system. **ULTRA**, in both modes:
    *
-   * - **Listing (PRO)** — omit `player`: the FULL published table in rank
+   * - **Listing** — omit `player`: the FULL published table in rank
    *   order for exactly one `system`, the newest week at or before `as_of`.
    *   Rows carry `player_name` as published and a null `player_id` for
    *   players outside our roster, so the table has no silent holes. `utr`
    *   has no listing (a rating, not a ranking).
-   * - **Per-player as-of (ULTRA)** — pass `player` ids (repeatable, max 50):
+   * - **Per-player as-of** — pass `player` ids (repeatable, max 50):
    *   the newest record per system effective ON OR BEFORE `as_of`, never one
    *   dated after it. This is the point-in-time answer — every other ranking
    *   field in this API is the player's CURRENT value joined at read time.
@@ -851,15 +844,14 @@ export class LiveTennisAPI {
       activity_weeks?: number;
     } & ListParams = {},
   ): Promise<RankingsPage> {
-    // The 403 tier depends on the MODE, which the path alone cannot say:
-    // per-player is ULTRA, the listing is PRO.
-    return this.request('/rankings', params, params.player !== undefined ? 'ULTRA' : 'PRO');
+    return this.request('/rankings', params);
   }
 
   /**
-   * Pre-built bulk packages, newest period first. **PRO** (or a package
-   * subscription); `kind: 'rally' | 'rankings'` and `year` need ULTRA (or,
-   * for `year`, History Business / a 1-year package).
+   * Pre-built bulk packages, newest period first. **ULTRA** (or a package
+   * subscription). With a package subscription, `kind: 'rally' | 'rankings'`
+   * still needs ULTRA, and `year` needs ULTRA, History Business or a 1-year
+   * package.
    *
    * `kind` defaults to `'tape'` server-side, so a tape-only client never
    * sees a new kind of row appear. `year: 'YYYY'` lists every published
@@ -872,8 +864,8 @@ export class LiveTennisAPI {
   }
 
   /**
-   * One bulk package's manifest — file set, counts, sha256. **PRO** (or a
-   * package subscription); `kind: 'rally' | 'rankings'` needs ULTRA;
+   * One bulk package's manifest — file set, counts, sha256. **ULTRA** (or a
+   * package subscription, for which `kind: 'rally' | 'rankings'` still needs ULTRA);
    * `kind: 'archive'` rides the tape entitlement and takes a bare-year period.
    *
    * `period` is `YYYY-MM` (rally packages are keyed by year). The manifest
