@@ -14,7 +14,7 @@
  */
 
 import { LiveTennisAPI } from './client.js';
-import { LiveTennisAPIError, RateLimited, Unauthorized, UpgradeRequired } from './errors.js';
+import { LiveTennisAPIError, RateLimited, Unauthorized, UpgradeRequired, upgradeHint } from './errors.js';
 import { formatScore } from './types.js';
 import type { Match, MatchStatus, Player, Score } from './types.js';
 import { VERSION } from './index.js';
@@ -291,9 +291,9 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     if (err instanceof UpgradeRequired) {
-      console.log(
-        `This endpoint needs the ${err.requiredTier ?? 'a higher'} tier. See https://livetennisapi.com/#pricing`,
-      );
+      // Name a plan only when the API named it, never this client's guess.
+      const hint = upgradeHint(err.requiredTierGuessed ? undefined : err.requiredTier);
+      console.log(hint.charAt(0).toUpperCase() + hint.slice(1));
       return 3;
     }
     if (err instanceof RateLimited) {

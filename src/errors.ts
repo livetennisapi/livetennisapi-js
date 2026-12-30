@@ -8,7 +8,7 @@
  * try {
  *   await client.getMatchAnalysis(id);
  * } catch (err) {
- *   if (err instanceof UpgradeRequired) console.log(err.requiredTier); // 'ULTRA'
+ *   if (err instanceof UpgradeRequired) console.log(err.requiredTier); // 'ULTRA', from the 403 body
  * }
  * ```
  */
@@ -69,25 +69,58 @@ export class BadRequest extends APIStatusError {}
 /** 401 — the key is missing, unknown, or disabled. */
 export class Unauthorized extends APIStatusError {}
 
+const TIERS: ReadonlySet<string> = new Set<Tier>(['FREE', 'BASIC', 'PRO', 'ULTRA']);
+
+/**
+ * The plan a 403 body names in `upgrade_tier`, upper-cased, or undefined.
+ *
+ * The API names the plan a refused call needs, for example
+ * `{"error": "upgrade_required", "upgrade_tier": "ultra"}`. Anything that is
+ * not one of the four plan names counts as no plan.
+ */
+export function upgradeTierFromBody(body: unknown): Tier | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const raw = (body as { upgrade_tier?: unknown }).upgrade_tier;
+  if (typeof raw !== 'string') return undefined;
+  const tier = raw.trim().toUpperCase();
+  return TIERS.has(tier) ? (tier as Tier) : undefined;
+}
+
 /**
  * 403 — the endpoint exists but your tier does not unlock it.
  *
  * Not an authentication failure: the key is valid, the plan is too low.
- * `requiredTier` is inferred from the endpoint, because the API returns only
- * `{"error": "upgrade_required"}`.
+ *
+ * `requiredTier` is the plan the API's answer names in `upgrade_tier`. A
+ * stream refusal carries no body, and the streaming feeds are ULTRA only, so
+ * the stream passes that plan in. When neither names a plan, `requiredTier`
+ * falls back to this client's guess from the path (`requiredTierGuessed` is
+ * then true) and the message says "a higher plan" without naming one.
  */
 export class UpgradeRequired extends APIStatusError {
   readonly requiredTier?: Tier;
+  /** True when `requiredTier` is this client's guess from the path, not a plan the API named. */
+  readonly requiredTierGuessed: boolean;
 
-  constructor(message: string, options: APIErrorOptions & { requiredTier?: Tier }) {
-    super(
-      options.requiredTier
-        ? `${message} — this endpoint requires the ${options.requiredTier} tier. See https://livetennisapi.com/#pricing`
-        : message,
-      options,
-    );
-    this.requiredTier = options.requiredTier;
+  constructor(
+    message: string,
+    options: APIErrorOptions & { requiredTier?: Tier; fallbackTier?: Tier },
+  ) {
+    const named = upgradeTierFromBody(options.body) ?? options.requiredTier;
+    super(`${message}: ${upgradeHint(named)}`, options);
+    this.requiredTier = named ?? options.fallbackTier;
+    this.requiredTierGuessed = named === undefined && options.fallbackTier !== undefined;
   }
+}
+
+/**
+ * One line that says which plan a refused call needs. It names a plan only
+ * when the API (or a stream) named one, and says "a higher plan" otherwise.
+ */
+export function upgradeHint(tier?: Tier): string {
+  return tier
+    ? `this endpoint needs the ${tier} plan. See https://livetennisapi.com/#pricing`
+    : 'this endpoint needs a higher plan. See https://livetennisapi.com/#pricing';
 }
 
 /** 404 — no such resource, or no data for it yet. */

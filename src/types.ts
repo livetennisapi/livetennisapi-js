@@ -118,7 +118,7 @@ export interface Price extends Extensible {
   timestamp?: string | null;
 }
 
-/** A match-winner market. PRO and above. */
+/** A match-winner market. ULTRA. */
 export interface Market extends Extensible {
   id?: number;
   question?: string | null;
@@ -150,7 +150,7 @@ export interface Analysis extends Extensible {
   } | null;
 }
 
-/** A match event. PRO and above. */
+/** A match event. ULTRA. */
 export interface MatchEvent extends Extensible {
   type?: 'break' | 'set_won' | 'game_won' | 'momentum_run';
   player?: 1 | 2 | null;
@@ -219,9 +219,9 @@ export interface Fixture extends Extensible {
 /**
  * A match.
  *
- * `market` appears from PRO, `analysis` from ULTRA. Both are *absent* below
- * those tiers rather than null, so treat `undefined` as "not entitled or not
- * available", never as "no market exists".
+ * `market` and `analysis` appear at ULTRA. Both are *absent* below it rather
+ * than null, so treat `undefined` as "not entitled or not available", never
+ * as "no market exists".
  */
 export interface Match extends Extensible {
   id?: number;
@@ -1202,10 +1202,10 @@ export interface ChartingMatch extends Extensible {
 
 /**
  * Package family of `/history/packages`. `tape` (the default) = point-by-point
- * match tapes (PRO+ or a package subscription); `rally` = the charted rally
+ * match tapes (ULTRA or a package subscription); `rally` = the charted rally
  * corpus, keyed by YEAR not month (ULTRA); `rankings` = as-of ranking records
- * (ULTRA); `archive` = the 1968-2022 results archive, keyed by YEAR, same
- * entitlement as the tape packages (not ULTRA).
+ * (ULTRA); `archive` = the 1968-2022 results archive, keyed by YEAR, with the
+ * same entitlement as the tape packages.
  */
 export type PackageKind = 'tape' | 'rally' | 'rankings' | 'archive';
 
@@ -1441,7 +1441,7 @@ export interface PlayerRecentMatch extends Extensible {
   score?: { sets?: Array<number | null>; games?: Array<Array<number | null>> } | null;
 }
 
-/** The results-based record of `getPlayerStats()`. PRO. */
+/** The results-based record of `getPlayerStats()`. ULTRA. */
 export interface PlayerRecords extends Extensible {
   overall?: PlayerWinLoss;
   last_12_months?: PlayerWinLoss;
@@ -1517,7 +1517,7 @@ export interface PlayerServeReturn extends Extensible {
   };
 }
 
-/** `GET /players/{playerId}/stats`. `records` is PRO; `serve_return` is ULTRA and absent below. */
+/** `GET /players/{playerId}/stats`. ULTRA. `serve_return` is absent on any lower plan. */
 export interface PlayerStats extends Extensible {
   player?: { id?: number; name?: string };
   /** The window applied, UTC. */

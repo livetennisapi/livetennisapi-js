@@ -80,14 +80,14 @@ withKey('tier boundaries', () => {
   // Each is "either it works, or it throws UpgradeRequired naming the right
   // tier" — true regardless of the key's tier, and still catches a 403 that
   // surfaces as the wrong error.
-  it('events are PRO-gated', async () => {
+  it('events are ULTRA-gated', async () => {
     const page = await client.listCompletedMatches({ limit: 1 });
     if (!page.data.length) return;
     try {
       await client.listMatchEvents(page.data[0]!.id!, { limit: 5 });
     } catch (err) {
       expect(err).toBeInstanceOf(UpgradeRequired);
-      expect((err as UpgradeRequired).requiredTier).toBe('PRO');
+      expect((err as UpgradeRequired).requiredTier).toBe('ULTRA');
     }
   });
 
@@ -135,13 +135,13 @@ withKey('the 1.4.0 surface', () => {
     }
   });
 
-  it('rankings listing is PRO-gated; systems are never collapsed', async () => {
+  it('rankings listing is ULTRA-gated; systems are never collapsed', async () => {
     try {
       const page = await client.listRankings({ system: 'atp', limit: 5 });
       for (const row of page.data) expect(row.system).toBe('atp');
     } catch (err) {
       expect(err).toBeInstanceOf(UpgradeRequired);
-      expect((err as UpgradeRequired).requiredTier).toBe('PRO');
+      expect((err as UpgradeRequired).requiredTier).toBe('ULTRA');
     }
   });
 
@@ -164,7 +164,7 @@ withKey('the 1.4.0 surface', () => {
     }
   });
 
-  it('packages are PRO-gated with sha256 manifests', async () => {
+  it('packages are ULTRA-gated with sha256 manifests', async () => {
     try {
       const page = await client.listHistoryPackages();
       for (const pkg of page.data) {
@@ -173,7 +173,7 @@ withKey('the 1.4.0 surface', () => {
       }
     } catch (err) {
       expect(err).toBeInstanceOf(UpgradeRequired);
-      expect((err as UpgradeRequired).requiredTier).toBe('PRO');
+      expect((err as UpgradeRequired).requiredTier).toBe('ULTRA');
     }
   });
 
